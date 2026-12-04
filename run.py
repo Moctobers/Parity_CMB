@@ -8,6 +8,7 @@
     python run.py fisher --source sw --lmax 100 --ell-step 10
     python run.py fisher --source transfer --lmax 2000 --n-chunks 400 --task 7   # one mu chunk
     python run.py fisher --source transfer --lmax 2000 --n-chunks 400 --merge
+    python run.py fisher --source sw --lmax 2000 --lmins 2 25 50 100 500 1000 1500   # reverse, l_min..2000
 
 F is full sky. Every output also stores SNR = sqrt(f_sky F) for --f-sky (default: the experiment's).
 --experiment (default config.EXPERIMENT) sets the noise; it is part of the direct/fisher output names,
@@ -116,7 +117,12 @@ def fisher_command(args):
     model, grid_spec = load_model(args.source, args.lmax, args.kernels)
     cutoffs = np.unique(np.r_[np.arange(args.ell_step, args.lmax, args.ell_step), args.lmax])
     cutoffs = cutoffs[cutoffs >= config.LMIN]
-    out = args.out or config.OUTPUT / f"fisher_{args.source}_{args.experiment}_lmax{args.lmax}.npz"
+    tag = ""
+    if args.lmins:                                    # reverse curve: L holds l_min, legs in l_min..lmax
+        cutoffs = np.unique([config.LMIN if l < config.LMIN else l for l in args.lmins])
+        tag = "_reverse"
+    lmins = cutoffs if args.lmins else None
+    out = args.out or config.OUTPUT / f"fisher_{args.source}_{args.experiment}_lmax{args.lmax}{tag}.npz"
     if args.merge:
         def add(parts):
             made = {str(p.get("experiment", "unknown")) for p in parts}
@@ -129,8 +135,9 @@ def fisher_command(args):
     if args.task is not None:
         nodes = np.array_split(nodes, args.n_chunks)[args.task]
     t = time.time()
-    F = fisher_factorisable(model, config.total_spectrum(args.lmax, args.experiment), cutoffs, nodes=nodes,
-                            x_block=args.x_block)
+    F = fisher_factorisable(model, config.total_spectrum(args.lmax, args.experiment),
+                            [args.lmax] if args.lmins else cutoffs, nodes=nodes, x_block=args.x_block,
+                            lmins=lmins)
     print(f"{len(nodes)} mu nodes in {time.time() - t:.0f} s")
     if args.task is None:
         return save(out, F, args.f_sky, L=cutoffs, grid_spec=grid_spec, **noise_meta(args))
@@ -148,6 +155,9 @@ def main():
     parser.add_argument("--grid", default=config.RADIAL_GRID, help="radial grid segments (kernels)")
     parser.add_argument("--kernels", help="kernel file for --source transfer")
     parser.add_argument("--ell-step", type=int, default=1, help="spacing of the F(L) cutoffs")
+    parser.add_argument("--lmins", type=int, nargs="+",
+                        help="fisher: reverse curve F(l_min) with legs in l_min..lmax instead of F(L); "
+                             "output gets the suffix _reverse and stores the l_min values as L")
     parser.add_argument("--experiment", choices=tuple(config.EXPERIMENTS), default=config.EXPERIMENT,
                         help="noise model (direct, fisher)")
     parser.add_argument("--f-sky", type=float, help="default: the experiment's f_sky")

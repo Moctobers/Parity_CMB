@@ -1,10 +1,14 @@
 """Figures: kernels over the noise, the reduced-trispectrum ladder, and SNR curves.
 
     python plot.py kernels --lmax 20 --sources sw transfer [--dimensionless] [--x 13900]
+    python plot.py kernels-raw --lmax 2000 [--x 13900] [--over-noise so]
     python plot.py zeta --lmax 20 --sources sw transfer [--index-range 0 400]
+    python plot.py zeta --lmax 20 --sources sw transfer --order diagonal
     python plot.py snr --lmax 20 --curves direct:sw direct:transfer fisher:sw fisher:transfer
     python plot.py snr --lmax 2000 --log --curves \
         fisher:transfer=output/fisher_transfer_lmax100_base.npz+output/fisher_transfer_lmax2000.npz
+    python plot.py snr --lmax 2000 --log --reverse --curves fisher:sw fisher:transfer   # SNR(l_min)
+    python plot.py spectra --lmax 2000 [--experiments planck so] [--log]
 
 "transfer" reads data/kernels_lmax<lmax>.npz (python run.py kernels --lmax <lmax>); kernels
 are shown at the radial node closest to --x (default chi_*). The p = 0 leg is left out of
@@ -29,8 +33,17 @@ from run import load_model
 COLORS = ("#2a78d6", "#eb6834", "#1baf7a")            # blue, orange, aqua
 SOURCE_COLOR = {"sw": COLORS[0], "transfer": COLORS[1]}
 NAME = {"sw": "analytic SW", "transfer": "CAMB transfer", "direct": "direct", "fisher": "factorisable"}
-SOURCE_STYLE = {"sw": dict(ls="-", marker="o", ms=4), "transfer": dict(ls="--", marker="s", ms=5, mfc="none")}
-METHOD_STYLE = {"direct": dict(ls="-", marker="o", ms=5), "fisher": dict(ls="--", marker="s", ms=6, mfc="none")}
+SOURCE_SHADES = {"sw": ("#0b3c78", "#2a78d6", "#8fbcef"),        # kernels-raw: p = -5, -4, -3
+                 "transfer": ("#9a3a0c", "#eb6834", "#f5b183")}
+SOURCE_STYLE = {"sw": dict(ls="-", marker="o", ms=15), "transfer": dict(ls="--", marker="s", ms=15, mfc="none")}
+# Sign-split palette: SW in blue/purple, CAMB transfer in brown/sand-rose.
+SIGN_COLOR = {("sw", +1): "#18789e", ("sw", -1): "#8a6bb0",
+              ("transfer", +1): "#d94848", ("transfer", -1): "#8b5e3c"}
+SIGN_NAME = {+1: r"$>0$", -1: r"$<0$"}
+MORANDI = ("#2c3e66", "#8a78a8", "#9c7a5b", "#d0a5a8")   # navy, muted purple, warm taupe brown, dusty rose: l1..l4
+EXPERIMENT_NAME = {"so": "SO", "planck": "Planck"}
+EXPERIMENT_COLOR = {"planck": COLORS[0], "so": COLORS[1]}       # spectra and snr figures
+SNR_SOURCE_STYLE = {"transfer": dict(ls="--", marker="s", ms=6), "sw": dict(ls=":", marker="o", ms=6)}
 
 
 def save(fig, name):
@@ -77,6 +90,9 @@ def plot_kernels(args):
         else (r"[\hat B^{p}_\ell]^2", r"[\partial_x\hat B^{p}_\ell]^2")
     for ax, numerator in zip(axes, unit):
         ax.set(yscale="log", xlabel=r"$\ell$", ylabel=rf"${numerator}/(C_\ell+N_\ell)$")
+        ax.xaxis.label.set_fontsize(18)
+        ax.yaxis.label.set_fontsize(18)
+        ax.tick_params(labelsize=18)
         ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
         ax.grid(True, alpha=0.3)
     fig.suptitle("Kernels over the total TT variance: " + "; ".join(where), fontsize=11)
@@ -84,8 +100,48 @@ def plot_kernels(args):
     save(fig, f"kernels_over_noise_{'_'.join(args.sources)}_lmax{args.lmax}{tag}.png")
 
 
+def plot_kernels_raw(args):
+    """|B| and |d_x B| against l at x = chi_*: analytic SW in blues, CAMB transfer in oranges.
+
+    The transfer kernels change sign, so both panels show absolute values. In the SW limit
+    d_x B = -(p+3) B / (2 chi_*) vanishes for p = -3, so that curve is left out.
+    With --over-noise EXPERIMENT every curve is divided by sqrt(C_l + N_l) of that experiment,
+    the per-leg weight of F = (1/24) sum |zeta|^2 / prod(C + N).
+    """
+    chi, ell = config.chi_star(), np.arange(config.LMIN, args.lmax + 1)
+    values = {source: kernel_values(source, args.lmax, args.x or chi) for source in ("sw", "transfer")}
+    sigma = np.sqrt(config.total_spectrum(args.lmax, args.over_noise)[ell]) if args.over_noise else 1.0
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.0), layout="constrained")
+    for i, p in enumerate(config.POWERS[:3]):
+        for source, (B, dB, _) in values.items():
+            color, lw = SOURCE_SHADES[source][i], (1.6 if source == "sw" else 0.9)
+            for ax, kernel in zip(axes, (B, dB)):
+                if np.any(kernel[i, ell] != 0):
+                    ax.plot(ell, np.abs(kernel[i, ell]) / sigma, color=color, lw=lw,
+                            label=f"{NAME[source]}, $p = {p:.0f}$")
+    over = rf"/\sqrt{{C_\ell+N^{{\rm {EXPERIMENT_NAME.get(args.over_noise, args.over_noise)}}}_\ell}}" \
+        if args.over_noise else ""
+    axes[0].set_ylabel(rf"$|\hat B^{{[p]}}_\ell(x)|{over}\ \ [\mathrm{{Mpc}}^{{-(p+3)}}]$", fontsize=16)
+    axes[1].set_ylabel(rf"$|\partial_x \hat B^{{[p]}}_\ell(x)|{over}\ \ [\mathrm{{Mpc}}^{{-(p+4)}}]$", fontsize=16)
+    for ax in axes:
+        ax.set(xscale="log", yscale="log", xlabel=r"$\ell$", xlim=(config.LMIN, args.lmax))
+        ax.set_xlabel(r"$\ell$", fontsize=18)
+        ax.tick_params(labelsize=14, which="major")
+        ax.grid(True, which="major", alpha=0.3)
+        ax.legend(fontsize=10, loc="lower left")
+    tag = f"_over_noise_{args.over_noise}" if args.over_noise else ""
+    save(fig, f"kernels_B_dB{tag}_sw_transfer_lmax{args.lmax}.png")
+
+
 def ordered_ladder(model, lmax):
-    """zeta over l1 < l2 < l3 < l4 <= lmax with odd sum, each with its full L range."""
+    """zeta over l1 < l2 < l3 < l4 <= lmax with odd sum, each with its full L range.
+
+    Only the ordered representative is meaningful: measured over the 24 external
+    permutations, |sum_pi zeta_pi| / sum_pi |zeta_pi| is 5e-16 to 1e-14, i.e. the
+    permutation sum cancels to double precision. zeta is antisymmetric under the
+    exchanges that relate those permutations, so the ordered assignment carries the
+    signal and any sum over permutations is roundoff.
+    """
     prepared, rows, values = trispectrum.prepare(model), [], []
     for quad in combinations(range(config.LMIN, lmax + 1), 4):
         l1, l2, l3, l4 = quad
@@ -98,6 +154,67 @@ def ordered_ladder(model, lmax):
     return np.array(rows), np.concatenate(values)
 
 
+EXTERNAL_SCALE = r"$\sqrt{\ell_1^2+\ell_2^2+\ell_3^2+\ell_4^2}$"
+ORDER_XLABEL = {
+    "lex": r"configuration index (ordered by $\ell_1, \ell_2, \ell_3, \ell_4, \ell_*$)",
+    "scale": r"configuration index (ordered by $\sqrt{\sum_i\ell_i^2}$, then $\ell_*$)",
+    "diagonal": r"configuration index (ordered by $\ell_*$, then $\sqrt{\sum_i\ell_i^2}$)",
+}
+
+
+def kernels_path(lmax, explicit=None):
+    """Kernel file for lmax: the exact one, else the smallest that reaches past it.
+
+    run.load_model truncates B and dB to lmax, so a file built for a larger lmax
+    serves a smaller figure and there is no need to rebuild kernels per lmax.
+    """
+    if explicit:
+        return Path(explicit)
+    exact = config.DATA / f"kernels_lmax{lmax}.npz"
+    if exact.exists():
+        return exact
+    bigger = sorted((int(q.stem.removeprefix("kernels_lmax")), q)
+                    for q in config.DATA.glob("kernels_lmax*.npz")
+                    if q.stem.removeprefix("kernels_lmax").isdigit()
+                    and int(q.stem.removeprefix("kernels_lmax")) >= lmax)
+    if not bigger:
+        raise SystemExit(f"{exact} is missing; make it with: python run.py kernels --lmax {lmax}")
+    print(f"{exact.name} is missing; using {bigger[0][1].name} truncated to l = {lmax}")
+    return bigger[0][1]
+
+
+def ladder_order(configs, order):
+    """Row permutation for the x axis, and the external scale sqrt(sum l_i^2).
+
+    "lex" keeps the enumeration order (l1, l2, l3, l4, l_*). "scale" sorts by the
+    external scale alone. "diagonal" blocks by the intermediate multipole l_* and
+    sorts by the external scale inside each block, which is the arrangement of
+    Fig. 11 of arXiv:2607.26046: the amplitude falls from block to block while
+    each block ramps, so the points trace an envelope instead of scattering.
+    """
+    scale = np.sqrt((configs[:, :4].astype(float) ** 2).sum(axis=1))
+    if order == "lex":
+        return np.arange(len(configs)), scale
+    # np.lexsort takes the primary key last.
+    keys = (configs[:, 4], scale) if order == "scale" else (scale, configs[:, 4])
+    return np.lexsort(keys), scale
+
+
+def axes_fraction(ax, x, y):
+    """y in axes fractions, honouring whatever scale the axis uses (here symlog)."""
+    points = ax.transData.transform(np.column_stack([x, np.asarray(y, dtype=float)]))
+    return ax.transAxes.inverted().transform(points)[:, 1]
+
+
+def place_legend(ax, handles, labels, legend_kw):
+    """Draw a legend in the emptiest corner of ax rather than over the curves."""
+    probe = ax.legend(handles, labels, loc="lower right", **legend_kw)
+    ax.figure.canvas.draw()
+    box = probe.get_window_extent().transformed(ax.transAxes.inverted())
+    probe.remove()
+    return box
+
+
 def symlog_ticks(linthresh, vmax, max_decades=5):
     decades = list(range(int(np.ceil(np.log10(linthresh))), int(np.floor(np.log10(vmax))) + 1))
     while len(decades) > max_decades:
@@ -105,51 +222,148 @@ def symlog_ticks(linthresh, vmax, max_decades=5):
     return [-(10.0 ** d) for d in reversed(decades)] + [0.0] + [10.0 ** d for d in decades]
 
 
+def emptiest_spot(y_frac, width, height, pad=0.015):
+    """Lower-left corner (axes fractions) of a width x height box crossed by the fewest curve segments.
+
+    y_frac has shape (n_index, n_curves), one row per configuration, evenly spread over the x axis.
+    Each step from row i to i + 1 counts as the vertical interval it spans. Candidates slide along
+    the bottom and the top edge; the lower-right corner wins whenever it is as empty as any other.
+    """
+    n = len(y_frac)
+    x_mid = (np.arange(n) + 0.5) / n
+    lo = np.minimum(y_frac, np.roll(y_frac, -1, axis=0))
+    hi = np.maximum(y_frac, np.roll(y_frac, -1, axis=0))
+    lo[-1], hi[-1] = y_frac[-1], y_frac[-1]
+    w, h = width + 2 * pad, height + 2 * pad
+    candidates = [(x, y) for y in (0.0, 1.0 - h) for x in np.linspace(1.0 - w, 0.0, 41)]   # lower right first
+
+    def crossings(corner):
+        x, y = corner
+        inside = (x_mid >= x) & (x_mid <= x + w)
+        return int(np.sum((hi[inside] >= y) & (lo[inside] <= y + h)))
+
+    x, y = min(candidates, key=crossings)             # min keeps the first of equal counts
+    return x + pad, y + pad
+
+
 def plot_zeta(args):
     curves = {}
     for source in args.sources:
-        configs, curves[source] = ordered_ladder(load_model(source, args.lmax)[0], args.lmax)
+        path = None if source == "sw" else kernels_path(args.lmax, args.kernels)
+        configs, curves[source] = ordered_ladder(load_model(source, args.lmax, path)[0], args.lmax)
+    perm, scale = ladder_order(configs, args.order)
+    configs, scale = configs[perm], scale[perm]
+    curves = {source: z[perm] for source, z in curves.items()}
+
     lo, hi = args.index_range or (0, len(configs))
-    index, configs = np.arange(lo, hi), configs[lo:hi]
+    index, configs, scale = np.arange(lo, hi), configs[lo:hi], scale[lo:hi]
+    curves = {source: z[lo:hi] for source, z in curves.items()}
     dense = len(index) > 400
-    fig, axes = plt.subplots(6, 1, figsize=(max(11.0, min(18.0, 9.0 + len(index) / 1600)), 12.0), sharex=True,
-                             gridspec_kw={"height_ratios": [3, 1, 1, 1, 1, 1]}, constrained_layout=True)
-    peak = max(np.abs(z[lo:hi]).max() for z in curves.values())
-    for source, z in curves.items():                  # later sources are drawn on top
-        style = dict(SOURCE_STYLE[source], marker=None if dense else SOURCE_STYLE[source]["marker"])
-        axes[0].plot(index, z[lo:hi], color=SOURCE_COLOR[source], lw=0.9 if dense else 1.4,
-                     alpha=0.8 if dense else 1.0, label=NAME[source], **style)
+
+    # The external scale only earns a panel when it is what the x axis is sorted by.
+    show_scale = args.order != "lex"
+    # Once the x axis is sorted by a scalar, the four l_i curves become a dense band
+    # that says little; the sort key and l_* carry the information instead.
+    show_ells = args.ell_panel == "on" or (args.ell_panel == "auto" and not show_scale)
+    heights = [3, 1] + ([1] if show_scale else []) + ([1.8] if show_ells else [])
+    fig, axes = plt.subplots(len(heights), 1,
+                             figsize=(max(11.0, min(18.0, 9.0 + len(index) / 1600)),
+                                      2.2 * sum(heights) / 1.4),
+                             sharex=True, gridspec_kw={"height_ratios": heights},
+                             constrained_layout=True)
+    peak = max(np.abs(z).max() for z in curves.values())
+    if args.style == "line":
+        for source, z in curves.items():              # later sources are drawn on top
+            style = dict(SOURCE_STYLE[source], marker=None if dense else SOURCE_STYLE[source]["marker"])
+            axes[0].plot(index, z, color=SOURCE_COLOR[source], lw=0.9 if dense else 1.4,
+                         alpha=0.8 if dense else 1.0, label=NAME[source], **style)
+    else:
+        # One scatter per (source, sign): on a symlog axis the sign is already in the
+        # vertical position, but colouring by it makes the two branches separable where
+        # they overlap, and shows at a glance which configurations flip.
+        size = 4.5 if len(index) > 5000 else (9.0 if dense else 20.0)
+        for source, z in curves.items():
+            for sign in (+1, -1):
+                m = np.sign(z) == sign
+                if not m.any():
+                    continue
+                axes[0].scatter(index[m], z[m], s=size, linewidths=0, alpha=0.75 if dense else 0.9,
+                                color=SIGN_COLOR[(source, sign)],
+                                label=f"{NAME[source]} {SIGN_NAME[sign]}")
+            if args.style == "both":
+                axes[0].plot(index, z, color=SIGN_COLOR[(source, +1)], lw=0.4, alpha=0.35, zorder=0)
     axes[0].set_yscale("symlog", linthresh=peak * 1e-6)
     axes[0].set_yticks(symlog_ticks(peak * 1e-6, peak))
     axes[0].set_ylim(-4 * peak, 4 * peak)
     axes[0].axhline(0.0, color="0.6", lw=0.8)
-    axes[0].set_ylabel(r"$\zeta^{\ell_1\ell_2}_{\ell_3\ell_4}(\ell_*)$", fontsize=18)
-    axes[0].legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=len(curves), frameon=False, fontsize=12)
-    fig.suptitle(rf"Reduced trispectrum, $\ell_1<\ell_2<\ell_3<\ell_4\leq{args.lmax}$, odd $\sum\ell$, "
-                 rf"all triangle-allowed $\ell_*$ ({len(index)} configurations)", fontsize=13)
-    upper = {4: int(configs[:, 4].max())}             # l_* scaled to the window; the external l to lmax
-    for ax, column, label in zip(axes[1:], (4, 0, 1, 2, 3), (r"$\ell_*$", r"$\ell_1$", r"$\ell_2$", r"$\ell_3$", r"$\ell_4$")):
-        ax.plot(index, configs[:, column], color="#37474f", lw=0.7 if dense else 1.2,
-                drawstyle="default" if dense else "steps-mid")
-        ax.set_ylabel(label, fontsize=18)
-        ax.set_ylim(0 if column == 4 else config.LMIN - 1, upper.get(column, args.lmax) + 1)
+    axes[0].set_ylabel(r"$\zeta^{\ell_1\ell_2}_{\ell_3\ell_4}(\ell_*)$", fontsize=20)
+    fig.suptitle(rf"Reduced trispectrum, $\ell_1<\ell_2<\ell_3<\ell_4\leq{args.lmax}$, odd $\sum\ell$",
+                 fontsize=20)
+
+    step = dict(lw=0.7 if dense else 1.2, drawstyle="default" if dense else "steps-mid")
+    axes[1].plot(index, configs[:, 4], color="#6a8694", alpha=0.57, **step)   # l_*
+    axes[1].set_ylabel(r"$\ell_*$", fontsize=20)
+    axes[1].set_ylim(0, int(configs[:, 4].max()) + 1)
+    if show_scale:
+        axes[2].plot(index, scale, color="#37474f", **step)
+        axes[2].set_ylabel(EXTERNAL_SCALE, fontsize=18)
+        axes[2].set_ylim(0, scale.max() * 1.05)
+    bottom = axes[-1] if show_ells else None
+    if show_ells:                                     # l1 < l2 < l3 < l4 never cross, so one panel holds all four
+        for column, color in enumerate(MORANDI):
+            bottom.plot(index, configs[:, column], color=color, label=rf"$\ell_{column + 1}$",
+                        **dict(step, lw=step["lw"] + 0.4))
+        bottom.set_ylabel(r"$\ell_1,\dots,\ell_4$", fontsize=20)
+        bottom.set_ylim(config.LMIN - 1, args.lmax + 1)
+    for ax in axes[1:]:
         ax.yaxis.set_major_locator(plt.MaxNLocator(4, integer=True))
     for ax in axes:
         ax.grid(True, alpha=0.25)
-    axes[-1].set_xlabel(r"configuration index (ordered by $\ell_1, \ell_2, \ell_3, \ell_4, \ell_*$)", fontsize=16)
+        ax.tick_params(labelsize=16)                  # default 10
+    axes[-1].set_xlabel(ORDER_XLABEL[args.order], fontsize=20)
     axes[-1].set_xlim(index[0] - 0.5, index[-1] + 0.5)
+
+    # Both legends go in the emptiest corner of their own panel.
+    source_kw = dict(ncol=len(curves), fontsize=16 if args.style == "line" else 12,
+                     handlelength=1.8, framealpha=0.9, edgecolor="0.8")
+    if args.style != "line":
+        # The plotted dots are deliberately small; the legend keys are not data, so
+        # scale them up to be readable on their own.
+        source_kw["markerscale"] = 4.5
+    box = place_legend(axes[0], *axes[0].get_legend_handles_labels(), source_kw)
+    y_frac = np.column_stack([axes_fraction(axes[0], index, z) for z in curves.values()])
+    x0, y0 = emptiest_spot(y_frac, box.width, box.height)
+    axes[0].legend(loc="lower left", bbox_to_anchor=(x0, y0), borderaxespad=0.0, **source_kw)
+
+    if show_ells:
+        ell_kw = dict(ncol=2, fontsize=16, handlelength=1.5, framealpha=0.9, edgecolor="0.8")
+        box = place_legend(bottom, *bottom.get_legend_handles_labels(), ell_kw)
+        y_frac = (configs[:, :4] - bottom.get_ylim()[0]) / np.diff(bottom.get_ylim())
+        x0, y0 = emptiest_spot(y_frac, box.width, box.height)
+        bottom.legend(loc="lower left", bbox_to_anchor=(x0, y0), borderaxespad=0.0, **ell_kw)
+
     tag = f"_idx{lo}-{hi}" if args.index_range else ""
+    tag += "" if args.order == "lex" else f"_{args.order}"
+    tag += "" if args.style == "line" else f"_{args.style}"
+    # The l_i panel changes the figure, so it has to change the name too, or a
+    # forced-on run overwrites the auto one.
+    tag += "_ells" if (show_ells and args.ell_panel == "on" and show_scale) else ""
     save(fig, f"zeta_ladder_{'_'.join(args.sources)}_lmax{args.lmax}{tag}.png")
 
 
-def snr_curve(curve, lmax):
-    """L, SNR and f_sky for "method:source" (output/<method>_<source>_<config.EXPERIMENT>_lmax<lmax>.npz) or
-    "method:source=a.npz+b.npz" (points of several runs joined; a later file wins at a shared L)."""
+def snr_curve(curve, lmax, reverse=False):
+    """One SNR curve from "method:source[=a.npz+b.npz][@label]".
+
+    Without files: output/<method>_<source>_<config.EXPERIMENT>_lmax<lmax>.npz. With files: their points
+    joined (a later file wins at a shared L). The experiment comes from the files ("experiment", stored
+    since 2026-11-20; older files are taken as config.EXPERIMENT). Returns a dict for plot_snr.
+    """
+    curve, _, label = curve.partition("@")
     spec, _, files = curve.partition("=")
     method, source = spec.split(":")
     paths = [Path(p) for p in files.split("+")] if files else \
-        [config.OUTPUT / f"{method}_{source}_{config.EXPERIMENT}_lmax{lmax}.npz"]
-    points, f_sky, grids = {}, set(), set()
+        [config.OUTPUT / f"{method}_{source}_{config.EXPERIMENT}_lmax{lmax}{'_reverse' if reverse else ''}.npz"]
+    points, f_sky, grids, experiments = {}, set(), set(), set()
     for path in paths:
         if not path.exists():
             raise SystemExit(f"{path} is missing; make it with: python run.py {method} --source {source} "
@@ -158,50 +372,101 @@ def snr_curve(curve, lmax):
             points.update(zip(f["L"].tolist(), f["snr"].tolist()))
             f_sky.add(float(f["f_sky"]))
             grids.add(str(f["grid_spec"]))
-    if len(f_sky) > 1 or len(grids) > 1:
-        raise SystemExit(f"{curve}: the files differ in f_sky {sorted(f_sky)} or radial grid {sorted(grids)}")
+            experiments.add(str(f["experiment"]) if "experiment" in f.files else config.EXPERIMENT)
+    if len(f_sky) > 1 or len(grids) > 1 or len(experiments) > 1:
+        raise SystemExit(f"{curve}: the files differ in f_sky {sorted(f_sky)}, radial grid {sorted(grids)} "
+                         f"or experiment {sorted(experiments)}")
     L = np.array(sorted(points))
-    return method, source, L, np.array([points[ell] for ell in L]), f_sky.pop()
+    experiment = experiments.pop()
+    return dict(method=method, source=source, experiment=experiment, f_sky=f_sky.pop(), L=L,
+                snr=np.array([points[ell] for ell in L]),
+                label=label or f"{NAME[method]}, {NAME[source]}, {EXPERIMENT_NAME.get(experiment, experiment)}")
 
 
 def plot_snr(args):
     fig, ax = plt.subplots(figsize=(9.0, 6.0), constrained_layout=True)
-    f_sky = set()
-    for curve in args.curves:
-        method, source, L, snr, fs = snr_curve(curve, args.lmax)
-        f_sky.add(fs)
-        ax.plot(L, snr, color=SOURCE_COLOR[source], label=f"{NAME[method]}, {NAME[source]}",
-                **METHOD_STYLE[method])
-    if len(f_sky) > 1:
-        raise SystemExit(f"the curves use different sky fractions: {sorted(f_sky)}")
-    ax.set_xlabel(r"$\ell_{\max}$", fontsize=15)
+    curves = [snr_curve(curve, args.lmax, args.reverse) for curve in args.curves]
+    labels = [c["label"] for c in curves]
+    if len(set(labels)) < len(labels):
+        raise SystemExit(f"two curves have the same label {labels}; give one a label with @...")
+    one_f_sky = len({c["f_sky"] for c in curves}) == 1
+    for c in curves:
+        # colour = experiment, line and marker = source; factorisable open markers, direct filled
+        style = dict(SNR_SOURCE_STYLE[c["source"]], mfc="none" if c["method"] == "fisher" else None)
+        label = c["label"] if one_f_sky else rf"{c['label']} ($f_{{\rm sky}} = {c['f_sky']:g}$)"
+        ax.plot(c["L"], c["snr"], color=EXPERIMENT_COLOR.get(c["experiment"], "0.3"), label=label, **style)
+    cut = r"\ell_{\min}" if args.reverse else r"\ell_{\max}"   # reverse: legs in l_min..lmax
+    ax.set_xlabel(rf"${cut}$", fontsize=15)
     ax.tick_params(labelsize=11)
-    ax.set_ylabel(r"cumulative SNR$(\ell_{\max})$", fontsize=14)
-    ax.set_title(rf"Parity-odd squeezed template, $f_{{\rm sky}} = {f_sky.pop():g}$, $C_\ell+N_\ell$ noise")
+    ax.set_ylabel(rf"cumulative SNR$({cut})$", fontsize=14)
+    sky = rf"$f_{{\rm sky}} = {curves[0]['f_sky']:g}$, " if one_f_sky else ""
+    band = rf", $\ell_{{\max}} = {args.lmax}$" if args.reverse else ""
+    ax.set_title(rf"Parity-odd squeezed template, {sky}$C_\ell+N_\ell$ noise{band}")
     if args.log:
         ax.set(xscale="log", yscale="log")
         ax.grid(True, which="both", alpha=0.25)
     else:
         ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
         ax.grid(True, alpha=0.3)
-    ax.legend(loc="upper left", fontsize=11)
-    save(fig, f"snr_lmax{args.lmax}{'_log' if args.log else ''}.png")
+    ax.legend(loc="lower left" if args.reverse else "upper left", fontsize=11)
+    save(fig, f"snr_lmax{args.lmax}{'_reverse' if args.reverse else ''}{'_log' if args.log else ''}.png")
+
+
+def plot_spectra(args):
+    """C_l + N_l (solid) and N_l (dashed) of each experiment, as D_l = l(l+1)/(2 pi) T_CMB^2 in uK^2."""
+    ell = np.arange(config.LMIN, args.lmax + 1)
+    to_dl = ell * (ell + 1) / (2 * np.pi) * config.T_CMB_UK ** 2
+    fig, ax = plt.subplots(figsize=(9.0, 6.0), constrained_layout=True)
+    for experiment in args.experiments:
+        color, name = EXPERIMENT_COLOR[experiment], EXPERIMENT_NAME.get(experiment, experiment)
+        total = config.total_spectrum(args.lmax, experiment)[ell]
+        noise = config.noise_tt(args.lmax, experiment)[ell]
+        ax.plot(ell, to_dl * total, color=color, ls="-", label=rf"{name}: $C_\ell+N_\ell$")
+        ax.plot(ell, to_dl * noise, color=color, ls="--", label=rf"{name}: $N_\ell$")
+    ax.set_xlabel(r"$\ell$", fontsize=15)
+    ax.set_ylabel(r"$\ell(\ell+1)\,C_\ell/2\pi\ [\mu{\rm K}^2]$", fontsize=14)
+    ax.set_yscale("log")
+    if args.log:
+        ax.set_xscale("log")
+    ax.set_xlim(config.LMIN, args.lmax)
+    ax.set_ylim(1e-2, None)                           # keeps the SO noise in view; N_l -> 0 as l^2 at low l
+    ax.tick_params(labelsize=11)
+    ax.grid(True, which="both", alpha=0.25)
+    ax.legend(loc="upper right", ncol=2, fontsize=11)
+    ax.set_title(r"TT spectrum and beam-deconvolved white noise")
+    save(fig, f"spectra_{'_'.join(args.experiments)}_lmax{args.lmax}{'_log' if args.log else ''}.png")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("figure", choices=("kernels", "zeta", "snr"))
+    parser.add_argument("figure", choices=("kernels", "kernels-raw", "zeta", "snr", "spectra"))
     parser.add_argument("--lmax", type=int, required=True)
     parser.add_argument("--sources", nargs="+", choices=("sw", "transfer"), default=["sw"])
     parser.add_argument("--curves", nargs="+", default=["direct:sw", "fisher:sw"],
                         help="method:source pairs, method in {direct, fisher}; method:source=a.npz+b.npz "
-                             "joins the points of several runs into one curve")
-    parser.add_argument("--log", action="store_true", help="snr: log-log axes")
+                             "joins the points of several runs into one curve; a final @text sets the label")
+    parser.add_argument("--experiments", nargs="+", choices=tuple(config.EXPERIMENTS), default=["planck", "so"],
+                        help="spectra: experiments to show")
+    parser.add_argument("--reverse", action="store_true",
+                        help="snr: reverse curves SNR(l_min) at fixed lmax (run.py fisher --lmins)")
+    parser.add_argument("--log", action="store_true", help="snr: log-log axes; spectra: log ell axis")
     parser.add_argument("--dimensionless", action="store_true", help="kernels: scale B by chi*^(p+3)")
-    parser.add_argument("--x", type=float, help="kernels: radius in Mpc for the transfer kernels")
+    parser.add_argument("--x", type=float, help="kernels, kernels-raw: radius in Mpc for the transfer kernels")
+    parser.add_argument("--over-noise", choices=tuple(config.EXPERIMENTS),
+                        help="kernels-raw: divide by sqrt(C_l + N_l) of this experiment")
     parser.add_argument("--index-range", type=int, nargs=2, metavar=("LO", "HI"), help="zeta: index window")
+    parser.add_argument("--order", choices=("lex", "scale", "diagonal"), default="lex",
+                        help="zeta: x-axis ordering. lex keeps (l1, l2, l3, l4, l_*); scale sorts by "
+                             "sqrt(sum l_i^2); diagonal blocks by l_* then sorts by sqrt(sum l_i^2), "
+                             "as in Fig. 11 of arXiv:2607.26046")
+    parser.add_argument("--style", choices=("line", "points", "both"), default="line",
+                        help="zeta: top panel as lines, as points coloured by sign, or both")
+    parser.add_argument("--kernels", help="zeta: transfer-kernel .npz to use instead of the default "
+                                          "data/kernels_lmax<lmax>.npz")
+    parser.add_argument("--ell-panel", choices=("auto", "on", "off"), default="auto",
+                        help="zeta: show the l1..l4 panel. auto keeps it only for --order lex")
     args = parser.parse_args()
-    {"kernels": plot_kernels, "zeta": plot_zeta, "snr": plot_snr}[args.figure](args)
+    {"kernels": plot_kernels, "kernels-raw": plot_kernels_raw, "zeta": plot_zeta, "snr": plot_snr, "spectra": plot_spectra}[args.figure](args)
 
 
 if __name__ == "__main__":

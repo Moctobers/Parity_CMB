@@ -83,11 +83,14 @@ def gauss_legendre(lmax):
     return np.polynomial.legendre.leggauss(2 * lmax + 1)
 
 
-def fisher_factorisable(model, cl_total, cutoffs, nodes=None, x_block=16, parity_weight=False):
+def fisher_factorisable(model, cl_total, cutoffs, nodes=None, x_block=16, parity_weight=False, lmins=None):
     """Full-sky F at each cutoff L, from the radial model of kernels.radial_model.
 
     nodes: indices into gauss_legendre(max(cutoffs)) to include (default all);
     results from disjoint node sets add up to the full F.
+    lmins: if given, return instead F(l_min) for each l_min, with all four legs in
+    l_min .. max(cutoffs) (the reverse cumulative curve, in ascending l_min). F is
+    quartic in Z, so this is not a difference of forward values.
     """
     cutoffs = sorted({int(L) for L in cutoffs})
     lmax = cutoffs[-1]
@@ -97,15 +100,22 @@ def fisher_factorisable(model, cl_total, cutoffs, nodes=None, x_block=16, parity
     inverse_sqrt[config.LMIN:] = 1.0 / np.sqrt(cl_total[config.LMIN:lmax + 1])
     U = model["legs"][:, :lmax + 1] * inverse_sqrt[None, :, None]
     families = [(terms.merge(f["coeff"], f["legs"]), f["q"], f["w"]) for f in model["families"]]
-    edges = [config.LMIN] + [L + 1 for L in cutoffs]
-    bands = [np.arange(lo, hi) for lo, hi in zip(edges[:-1], edges[1:])]
+    if lmins is None:                                 # F(L): legs in LMIN..L, bands added bottom up
+        edges = [config.LMIN] + [L + 1 for L in cutoffs]
+        bands = [np.arange(lo, hi) for lo, hi in zip(edges[:-1], edges[1:])]
+    else:                                             # F(l_min): legs in l_min..lmax, bands added top down
+        lmins = sorted({int(l) for l in lmins})
+        if lmins[0] < config.LMIN or lmins[-1] > lmax:
+            raise ValueError("lmins must lie in LMIN .. max(cutoffs)")
+        edges = lmins + [lmax + 1]
+        bands = [np.arange(lo, hi) for lo, hi in zip(edges[:-1], edges[1:])][::-1]
 
     mu, w_mu = gauss_legendre(lmax)
     if nodes is not None:
         mu, w_mu = mu[nodes], w_mu[nodes]
     ell = np.arange(lmax + 1)
     weight = (2 * ell + 1) / (4 * np.pi) * ((-1.0) ** ell if parity_weight else 1.0)
-    fisher = np.zeros(len(cutoffs))
+    fisher = np.zeros(len(bands))
     for m, (d, w) in enumerate(zip(wigner_d(lmax, mu).transpose(2, 0, 1, 3), w_mu)):
         D = d * weight
         for left, qa_all, wa_all in families:
@@ -119,4 +129,6 @@ def fisher_factorisable(model, cl_total, cutoffs, nodes=None, x_block=16, parity
                             z = z + build_z(U[:, band][:, :, qa], U[:, band][:, :, qb],
                                             model["spins"], D[:, :, band])
                             fisher[k] += w * contract(z, left, right, wa, wb)
+    if lmins is not None:
+        fisher = fisher[::-1]                         # back to ascending l_min
     return config.fisher_prefactor() * fisher

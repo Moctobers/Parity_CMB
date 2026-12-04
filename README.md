@@ -51,6 +51,8 @@ Figures (written to `output/`):
 
 ```sh
 python plot.py kernels --lmax 20 --sources sw transfer       # B² and (∂ₓB)² over C+N at χ*
+python plot.py kernels-raw --lmax 2000                       # |B| and |∂ₓB| at χ*, SW vs transfer
+python plot.py kernels-raw --lmax 2000 --over-noise so       # the same, divided by √(C+N) of SO
 python plot.py zeta --lmax 20 --sources sw transfer [--index-range 0 300]
 python plot.py snr --lmax 20 --curves direct:sw direct:transfer fisher:sw fisher:transfer
 ```
