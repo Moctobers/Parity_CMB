@@ -386,22 +386,69 @@ def snr_curve(curve, lmax, reverse=False):
 def plot_snr(args):
     fig, ax = plt.subplots(figsize=(9.0, 6.0), constrained_layout=True)
     curves = [snr_curve(curve, args.lmax, args.reverse) for curve in args.curves]
+    if args.coupling:                                 # SNR is linear in g: rescale from config.COUPLING_G
+        for c in curves:
+            c["snr"] = c["snr"] * (args.coupling / config.COUPLING_G)
+    if args.l_from:                                   # drop the points below a given L, per curve
+        if len(args.l_from) not in (1, len(curves)):
+            raise SystemExit(f"--l-from takes one value or one per curve ({len(curves)})")
+        for k, c in enumerate(curves):
+            keep = c["L"] >= args.l_from[k % len(args.l_from)]
+            c["L"], c["snr"] = c["L"][keep], c["snr"][keep]
     labels = [c["label"] for c in curves]
     if len(set(labels)) < len(labels):
         raise SystemExit(f"two curves have the same label {labels}; give one a label with @...")
     one_f_sky = len({c["f_sky"] for c in curves}) == 1
-    for c in curves:
+    for name in ("ls", "markers", "fill"):
+        given = getattr(args, name)
+        if given and len(given) not in (1, len(curves)):
+            raise SystemExit(f"--{name} takes one value or one per curve ({len(curves)})")
+    for k, c in enumerate(curves):
         # colour = experiment, line and marker = source; factorisable open markers, direct filled
         style = dict(SNR_SOURCE_STYLE[c["source"]], mfc="none" if c["method"] == "fisher" else None)
+        if args.ls:
+            style["ls"] = args.ls[k % len(args.ls)]
+        if args.markers:
+            style["marker"] = args.markers[k % len(args.markers)]
+        if args.fill:
+            style["mfc"] = None if args.fill[k % len(args.fill)] == "full" else "none"
         label = c["label"] if one_f_sky else rf"{c['label']} ($f_{{\rm sky}} = {c['f_sky']:g}$)"
-        ax.plot(c["L"], c["snr"], color=EXPERIMENT_COLOR.get(c["experiment"], "0.3"), label=label, **style)
+        color = EXPERIMENT_COLOR.get(c["experiment"], "0.3")
+        if args.split and int(args.split[1]) == k:    # another line style for L <= x, joined at the
+            x = float(args.split[0])                  # log-log interpolated point (no marker there)
+            y = float(np.exp(np.interp(np.log(x), np.log(c["L"]), np.log(c["snr"]))))
+            low, high = c["L"] < x, c["L"] > x
+            L_low, s_low = np.r_[c["L"][low], x], np.r_[c["snr"][low], y]
+            L_high, s_high = np.r_[x, c["L"][high]], np.r_[y, c["snr"][high]]
+            ax.plot(L_low, s_low, color=color, **dict(style, ls=args.split[2]),
+                    markevery=list(range(len(L_low) - 1)))
+            ax.plot(L_high, s_high, color=color, label=label, **style, markevery=list(range(1, len(L_high))))
+        else:
+            ax.plot(c["L"], c["snr"], color=color, label=label, **style)
     cut = r"\ell_{\min}" if args.reverse else r"\ell_{\max}"   # reverse: legs in l_min..lmax
     ax.set_xlabel(rf"${cut}$", fontsize=15)
     ax.tick_params(labelsize=11)
-    ax.set_ylabel(rf"cumulative SNR$({cut})$", fontsize=14)
+    ax.set_ylabel(args.ylabel or rf"cumulative SNR$({cut})$", fontsize=14)
     sky = rf"$f_{{\rm sky}} = {curves[0]['f_sky']:g}$, " if one_f_sky else ""
     band = rf", $\ell_{{\max}} = {args.lmax}$" if args.reverse else ""
-    ax.set_title(rf"Parity-odd squeezed template, {sky}$C_\ell+N_\ell$ noise{band}")
+    mantissa, exponent = f"{args.coupling or config.COUPLING_G:.0e}".split("e")
+    times = "" if mantissa == "1" else mantissa + r" \times "
+    g = rf", $g = {times}10^{{{int(exponent)}}}$" if args.coupling else ""
+    ax.set_title(args.title if args.title is not None
+                 else rf"Parity-odd squeezed template, {sky}$C_\ell+N_\ell$ noise{band}{g}")
+    def per_line(values, k, default):                 # one value for all lines, or one per line
+        return values[k % len(values)] if values else default
+    for k, x in enumerate(args.vline or ()):
+        label = per_line(args.vline_label, k, None)
+        ax.axvline(x, color=per_line(args.vline_color, k, "0.35"), ls=per_line(args.vline_ls, k, "-."),
+                   lw=1.2, zorder=0, label=label.format(x=x) if label else None)
+    if args.mark:                                     # a point on one curve, log-log interpolated between its samples
+        x, k = float(args.mark[0]), int(args.mark[1])
+        L, snr = curves[k]["L"], curves[k]["snr"]
+        y = float(np.exp(np.interp(np.log(x), np.log(L), np.log(snr))))
+        ax.plot([x], [y], ls="none", marker=args.mark_marker, ms=args.mark_size, color=args.mark_color,
+                mec="white", mew=0.8, zorder=5, label=args.mark_label)
+        print(f"mark at l = {x:g} on curve {k} ({curves[k]['label']}): SNR = {y:.4g} (log-log interpolated)")
     if args.log:
         ax.set(xscale="log", yscale="log")
         ax.grid(True, which="both", alpha=0.25)
@@ -409,7 +456,7 @@ def plot_snr(args):
         ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
         ax.grid(True, alpha=0.3)
     ax.legend(loc="lower left" if args.reverse else "upper left", fontsize=11)
-    save(fig, f"snr_lmax{args.lmax}{'_reverse' if args.reverse else ''}{'_log' if args.log else ''}.png")
+    save(fig, f"snr_lmax{args.lmax}{'_reverse' if args.reverse else ''}{'_log' if args.log else ''}{args.tag}.png")
 
 
 def plot_spectra(args):
@@ -449,6 +496,30 @@ def main():
                         help="spectra: experiments to show")
     parser.add_argument("--reverse", action="store_true",
                         help="snr: reverse curves SNR(l_min) at fixed lmax (run.py fisher --lmins)")
+    parser.add_argument("--ls", nargs="+", help="snr: line style for every curve, or one per curve (default: by source)")
+    parser.add_argument("--markers", nargs="+", help="snr: marker for every curve, or one per curve (default: by source)")
+    parser.add_argument("--fill", nargs="+", choices=("full", "none"),
+                        help="snr: filled or open markers, for every curve or one per curve (default: open for fisher)")
+    parser.add_argument("--coupling", type=float,
+                        help="snr: show SNR at this coupling g (SNR is linear in g; the runs use config.COUPLING_G)")
+    parser.add_argument("--l-from", type=int, nargs="+",
+                        help="snr: show only points with L >= this, for every curve or one per curve")
+    parser.add_argument("--ylabel", help="snr: y-axis label (default: cumulative SNR(l_min or l_max))")
+    parser.add_argument("--vline", type=float, nargs="+", help="snr: vertical reference lines at these l")
+    parser.add_argument("--vline-label", nargs="+",
+                        help="snr: legend text of the vertical lines, one or one per line; {x} is the l")
+    parser.add_argument("--vline-ls", nargs="+", help="snr: line style of the vertical lines (default dashdot)")
+    parser.add_argument("--vline-color", nargs="+", help="snr: colour of the vertical lines (default 0.35)")
+    parser.add_argument("--split", nargs=3, metavar=("L", "CURVE", "LS"),
+                        help="snr: draw curve number CURVE (0-based) with line style LS for l <= L")
+    parser.add_argument("--mark", nargs=2, metavar=("L", "CURVE"),
+                        help="snr: marker at l = L on curve number CURVE (0-based), interpolated in log-log")
+    parser.add_argument("--mark-marker", default="*", help="snr: marker of --mark (default star)")
+    parser.add_argument("--mark-color", default="#800000", help="snr: colour of --mark (default maroon)")
+    parser.add_argument("--mark-size", type=float, default=11, help="snr: marker size of --mark (curves use 6)")
+    parser.add_argument("--mark-label", help="snr: legend text of --mark (default: not in the legend)")
+    parser.add_argument("--title", help="snr: figure title (default: template, f_sky and noise; \"\" for none)")
+    parser.add_argument("--tag", default="", help="snr: suffix of the figure name, e.g. _main")
     parser.add_argument("--log", action="store_true", help="snr: log-log axes; spectra: log ell axis")
     parser.add_argument("--dimensionless", action="store_true", help="kernels: scale B by chi*^(p+3)")
     parser.add_argument("--x", type=float, help="kernels, kernels-raw: radius in Mpc for the transfer kernels")

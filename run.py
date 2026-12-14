@@ -3,6 +3,7 @@
     python run.py kernels --lmax 20                                  # on config.RADIAL_GRID
     python run.py kernels --lmax 2000 --n-chunks 64 --task 3         # one l chunk (array task)
     python run.py kernels --lmax 2000 --n-chunks 64 --merge
+    python run.py kernels --lmax 3000 --transfer data/Tgamma_lk_camb_source_lmax3000.npz --n-chunks 64 --task 3
     python run.py direct --source sw --lmax 20 [--save-grid]
     python run.py direct --source transfer --lmax 20
     python run.py fisher --source sw --lmax 100 --ell-step 10
@@ -42,10 +43,11 @@ def merge_chunks(path, n_chunks, add):
 
 def kernels_command(args):
     out = args.out or config.DATA / f"kernels_lmax{args.lmax}.npz"
-    table = kernels.load_transfer()
+    transfer = args.transfer or config.TRANSFER_FILE
+    table = kernels.load_transfer(transfer)
     x = kernels.radial_grid(args.grid, config.chi_star(), table["eta0"])
     meta = dict(x=x, grid=args.grid, lmax=args.lmax, powers=np.array(config.POWERS),
-                transfer_file=Path(config.TRANSFER_FILE).name)
+                transfer_file=Path(transfer).name)
     if args.merge:
         def add(parts):
             B = np.zeros((4, args.lmax + 1, len(x)))
@@ -154,6 +156,7 @@ def main():
     parser.add_argument("--source", choices=("sw", "transfer"), default="transfer")
     parser.add_argument("--grid", default=config.RADIAL_GRID, help="radial grid segments (kernels)")
     parser.add_argument("--kernels", help="kernel file for --source transfer")
+    parser.add_argument("--transfer", type=Path, help="kernels: Delta_l(k) table (default config.TRANSFER_FILE)")
     parser.add_argument("--ell-step", type=int, default=1, help="spacing of the F(L) cutoffs")
     parser.add_argument("--lmins", type=int, nargs="+",
                         help="fisher: reverse curve F(l_min) with legs in l_min..lmax instead of F(L); "

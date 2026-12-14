@@ -46,7 +46,7 @@ RADIAL_GRID = "0:chi-500:50,chi-500:chi:5,chi:eta0:5,eta0:16000:50"
 # CAMB T_source line-of-sight transfer (Smith et al. 2015, App. D):
 # Delta k = min(epsilon k, kappa0); k limits quoted as k * eta0; uniform eta grid.
 TRANSFER_K_ETA_MIN = 0.01
-TRANSFER_K_ETA_MAX = 5000.0
+TRANSFER_K_ETA_MAX = 7500.0   # 2.5 l_max (CAMB's k_eta_fac); the l_max = 2000 table used 5000
 TRANSFER_KAPPA0 = 3.0e-5
 TRANSFER_K_EPSILON = 2.0e-3
 TRANSFER_DELTA_ETA = 0.5
