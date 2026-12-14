@@ -101,7 +101,8 @@ def noise_meta(args):
 def save(path, F, f_sky, **extra):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, F=F, snr=np.sqrt(f_sky * np.maximum(F, 0)), f_sky=f_sky, **extra)
+    np.savez(path, F=F, snr=np.sqrt(f_sky * np.maximum(F, 0)), f_sky=f_sky, coupling_g=config.COUPLING_G,
+             **extra)
     print(f"saved {path}; SNR(lmax) = {np.sqrt(f_sky * max(F[-1], 0)):.6g} at f_sky = {f_sky}")
 
 
@@ -130,6 +131,11 @@ def fisher_command(args):
             made = {str(p.get("experiment", "unknown")) for p in parts}
             if made != {args.experiment}:
                 raise SystemExit(f"chunks were made for {sorted(made)}, not --experiment {args.experiment}")
+            g = {float(p.get("coupling_g", config.LEGACY_COUPLING_G)) for p in parts}
+            if g != {config.COUPLING_G}:
+                raise SystemExit(f"chunks were made with g = {sorted(g)}, not config.COUPLING_G = "
+                                 f"{config.COUPLING_G:g}; rescale them first: python utils/rescale_coupling.py "
+                                 f"{chunk_dir(out)}/*.npz")
             return sum(p["F_partial"] for p in parts)
         F = merge_chunks(out, args.n_chunks, add)
         return save(out, F, args.f_sky, L=cutoffs, grid_spec=grid_spec, **noise_meta(args))
@@ -145,7 +151,8 @@ def fisher_command(args):
         return save(out, F, args.f_sky, L=cutoffs, grid_spec=grid_spec, **noise_meta(args))
     path = chunk_dir(out) / f"{args.task:05d}.npz"
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, F_partial=F, L=cutoffs, nodes=nodes, experiment=args.experiment)
+    np.savez(path, F_partial=F, L=cutoffs, nodes=nodes, experiment=args.experiment,
+             coupling_g=config.COUPLING_G)
     print(f"saved {path}")
 
 

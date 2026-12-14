@@ -22,7 +22,8 @@ A_S, N_S, K_PIVOT = 2.1e-9, 1.0, 0.05
 # uses a scale-invariant spectrum: p_a = (-5, -4, -3) and no k_pivot factor in the amplitude.
 ALPHA, BETA, GAMMA = -2.0, -1.0, 0.0
 POWERS = (ALPHA - 4 + N_S, BETA - 4 + N_S, GAMMA - 4 + N_S, 0.0)
-COUPLING_G = 2e7
+COUPLING_G = 1e6               # template coupling g; every SNR output stores it as "coupling_g"
+LEGACY_COUPLING_G = 2e7        # g of outputs saved before 2026-12-14, which have no "coupling_g"
 
 # Instrument. Each channel: N_ell = (Delta_T / T_CMB)^2 exp(ell^2 / ell_b^2), ell_b = sqrt(8 ln 2) / theta_FWHM,
 # white noise; channels are combined by inverse variance. Choose the experiment here (or run.py --experiment).

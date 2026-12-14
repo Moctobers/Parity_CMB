@@ -19,10 +19,16 @@ Needs only numpy and scipy (camb for `camb_inputs.py`).
 | `run.py` | command line: kernels, direct, fisher (with array-job chunks) |
 | `camb_inputs.py` | CAMB C_ℓ^TT, χ*, and Δ_ℓ(k) from T_source (with array-job tasks) |
 | `plot.py` | figures: kernels over the noise, the ζ ladder, SNR curves |
-| `test_core.py` | checks; `tests/reference.npz` holds old-code outputs |
+| `tests/test_core.py` | checks (pytest); `tests/reference.npz` holds old-code outputs |
+| `utils/rescale_coupling.py` | puts saved F / SNR / ζ outputs at `config.COUPLING_G` (in place, with a backup) |
+| `tests/grid_convergence.py` | radial-grid convergence of ζ at high ℓ (slow; run by hand, not by pytest) |
 
 ## Conventions
 
+- Coupling: g = `config.COUPLING_G` = 10⁶ (2×10⁷ before 2026-12-14). ζ ∝ g, F ∝ g², SNR ∝ g.
+  Every F/SNR output stores its `coupling_g`; files without it are at 2×10⁷. plot.py puts every file
+  at `COUPLING_G`, and `run.py fisher --merge` refuses chunks made with another g
+  (fix them with `python utils/rescale_coupling.py <chunk dir>/*.npz`).
 - Kernels are phase-stripped: B̂ = (1/2π²) ∫dk k^(p+2) j_ℓ(kx) Δ_ℓ(k); i^Σℓ is in the ζ prefactor.
 - SW: the p = 0 leg is a shell, so the radial model has one node at χ* with weight
   −1/(20πχ*²) in the p = 0 row and no boundary terms. Full transfer: trapezoid
@@ -92,8 +98,8 @@ bash cluster/fisher_factorisable_radial_grid.sh summary    # F(L) per grid relat
 ## Tests
 
 ```sh
-python -m pytest -q test_core.py            # ~2 min
-FULL=1 python -m pytest -q test_core.py     # adds the ℓ ≤ 20 references
+python -m pytest -q                         # tests/test_core.py (pytest.ini); ~2 min
+FULL=1 python -m pytest -q                  # adds the ℓ ≤ 20 references
 ```
 
 ## Open questions

@@ -369,7 +369,10 @@ def snr_curve(curve, lmax, reverse=False):
             raise SystemExit(f"{path} is missing; make it with: python run.py {method} --source {source} "
                              f"--lmax {lmax}")
         with np.load(path) as f:
-            points.update(zip(f["L"].tolist(), f["snr"].tolist()))
+            # SNR is linear in g: put every file at config.COUPLING_G (files without coupling_g are legacy)
+            scale = config.COUPLING_G / float(f["coupling_g"] if "coupling_g" in f.files
+                                              else config.LEGACY_COUPLING_G)
+            points.update(zip(f["L"].tolist(), (f["snr"] * scale).tolist()))
             f_sky.add(float(f["f_sky"]))
             grids.add(str(f["grid_spec"]))
             experiments.add(str(f["experiment"]) if "experiment" in f.files else config.EXPERIMENT)
