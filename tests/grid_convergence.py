@@ -1,13 +1,15 @@
 """Radial-grid convergence of the reduced trispectrum zeta at high l.
 
     python tests/grid_convergence.py --lmax 2000 --workers 8
-    python tests/grid_convergence.py --lmax 3000 --transfer data/Tgamma_lk_camb_source_lmax3000.npz --workers 8
+    python tests/grid_convergence.py --lmax 3000 --workers 8 \
+        --transfer data/Tgamma_lk_camb_source_lmax2000.npz data/Tgamma_lk_camb_source_l2001_3000.npz
 
 Transfer kernels B, dB are computed once, on the finest grid, for only the l the test
 configurations use. Every coarser grid below is a subset of its nodes, so its kernels
 are slices of the same arrays. zeta(l1 l2 l3 l4; L) is then evaluated on each grid
 and compared with the finest. The base-grid slice is checked against the production
-kernels file (--kernels) when it covers these l. Run from codes_dev; outputs go to
+kernels file (--kernels) when it covers these l. With several --transfer tables, each l
+is taken from the first table that has it. Run from codes_dev; outputs go to
 output/grid_test_*. Not a pytest file (slow): its name avoids pytest's *_test.py pattern.
 """
 import argparse
@@ -73,46 +75,61 @@ def subset(x_fine, x):
     return idx
 
 
-_TABLE = _X = None
+_TABLES = _X = None
 
 
-def _init(transfer):
-    global _TABLE, _X
-    _TABLE = kernels.load_transfer(transfer)
-    _X = kernels.radial_grid(FINE, config.chi_star(), _TABLE["eta0"])
+def _init(transfers, ells):
+    """Per l, the first table that has it, trimmed to those rows (T becomes a dict by l)."""
+    global _TABLES, _X
+    _TABLES, eta0 = {}, None
+    for path in transfers:
+        table = kernels.load_transfer(path)
+        if eta0 is not None and abs(table["eta0"] / eta0 - 1) > 1e-8:
+            raise SystemExit(f"{path}: eta0 = {table['eta0']} differs from {eta0}")
+        eta0 = table["eta0"]
+        rows = [l for l in ells if l in table["ells"] and l not in _TABLES]
+        trimmed = dict(table, T={l: table["T"][l] for l in rows})
+        _TABLES.update({l: trimmed for l in rows})
+    missing = [l for l in ells if l not in _TABLES]
+    if missing:
+        raise SystemExit(f"no --transfer table has l = {missing}")
+    _X = kernels.radial_grid(FINE, config.chi_star(), eta0)
+    return eta0
 
 
 def _kernel(ell):
     t = time.time()
-    B, dB = kernels.transfer_kernels(_TABLE, _X, [ell])
+    B, dB = kernels.transfer_kernels(_TABLES[ell], _X, [ell])
     print(f"  l = {ell}: {time.time() - t:.0f} s", flush=True)
     return ell, B[:, 0], dB[:, 0]
 
 
-def fine_kernels(transfer, ells, workers, cache):
+def fine_kernels(transfers, ells, workers, cache):
     """B, dB of shape (4, lmax+1, n_fine), filled only at ells; cached in cache."""
-    _init(transfer)
+    eta0 = _init(transfers, ells)
+    names = " + ".join(Path(t).name for t in transfers)
     have = {}
     if cache.exists():
         with np.load(cache) as f:
-            if np.array_equal(f["x"], _X) and str(f["transfer_file"]) == Path(transfer).name:
+            if np.array_equal(f["x"], _X) and str(f["transfer_file"]) in (names, Path(transfers[0]).name):
                 have = {int(l): (f["B"][:, i], f["dB"][:, i]) for i, l in enumerate(f["ells"])}
     todo = [l for l in ells if l not in have]
     print(f"{len(_X)} fine nodes; kernels for {len(todo)} l ({len(have)} cached)", flush=True)
     if todo:
-        with Pool(workers, initializer=_init, initargs=(transfer,)) as pool:
+        with Pool(workers, initializer=_init, initargs=(transfers, todo)) as pool:
             for ell, B, dB in pool.imap_unordered(_kernel, todo):
                 have[ell] = (B, dB)
         keys = sorted(have)
-        np.savez(cache, x=_X, ells=keys, transfer_file=Path(transfer).name,
+        np.savez(cache, x=_X, ells=keys, transfer_file=names,
                  B=np.stack([have[l][0] for l in keys], 1), dB=np.stack([have[l][1] for l in keys], 1))
-    return _X, have, _TABLE["eta0"]
+    return _X, have, eta0
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--lmax", type=int, default=2000)
-    p.add_argument("--transfer", type=Path, default=config.TRANSFER_FILE)
+    p.add_argument("--transfer", type=Path, nargs="+", default=[config.TRANSFER_FILE],
+                   help="Delta_l(k) tables; each l from the first table that has it")
     p.add_argument("--kernels", type=Path, default=config.DATA / "kernels_lmax2000.npz",
                    help="production kernels to check the base slice against")
     p.add_argument("--workers", type=int, default=8)

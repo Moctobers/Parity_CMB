@@ -9,11 +9,20 @@
         fisher:transfer=output/fisher_transfer_lmax100_base.npz+output/fisher_transfer_lmax2000.npz
     python plot.py snr --lmax 2000 --log --reverse --curves fisher:sw fisher:transfer   # SNR(l_min)
     python plot.py spectra --lmax 2000 [--experiments planck so] [--log]
+    python plot.py cut-slopes --lmax 2000 [--curves fisher:transfer] [--galaxy <file>.npz@label]
 
 "transfer" reads data/kernels_lmax<lmax>.npz (python run.py kernels --lmax <lmax>); kernels
 are shown at the radial node closest to --x (default chi_*). The p = 0 leg is left out of
 the kernel plot: in the SW limit it is a delta shell, not a function of l. SNR curves are
-read from the run.py outputs output/<method>_<source>_lmax<lmax>.npz. Figures go to figures/.
+read from the run.py outputs output/<method>_<source>_lmax<lmax>.npz. Figures go to figures/,
+as PDF.
+
+cut-slopes puts the CMB reverse curves SNR(l_min) (run.py fisher --lmins) next to the galaxy
+4PCF SNR(r_max) of the Parity_Template lss code, on one axis of the largest scale kept:
+r_eq = pi chi_* / l_min for the CMB, r_max for the galaxies (r_min = 20 Mpc/h), with the local
+slope d ln SNR / d ln r_cut beside it. r = C chi_*/l only shifts the CMB curves sideways in
+log-log and leaves the slopes unchanged; C = pi here. The two cuts are of different kinds
+(sharp on all four legs vs three separations only).
 """
 import argparse
 from itertools import combinations
@@ -44,6 +53,11 @@ MORANDI = ("#2c3e66", "#8a78a8", "#9c7a5b", "#d0a5a8")   # navy, muted purple, w
 EXPERIMENT_NAME = {"so": "SO", "planck": "Planck"}
 EXPERIMENT_COLOR = {"planck": COLORS[0], "so": COLORS[1]}       # spectra and snr figures
 SNR_SOURCE_STYLE = {"transfer": dict(ls="--", marker="s", ms=6), "sw": dict(ls=":", marker="o", ms=6)}
+# cut-slopes: galaxy 4PCF SNR files of the Parity_Template lss code, as "file.npz@label"
+GALAXY_DIR = Path.home() / "Projects/Parity_Template/squeezed/lss/codes_dev/output"
+GALAXY = [r"snr_euclid_halpha_hybrid22_euclid_halpha_opt_hybrid22_odd.npz@galaxy Euclid-like H$\alpha$ (opt.)"]
+GALAXY_COLORS = ("darkcyan", "#8a6bb0", "#9c7a5b")
+GALAXY_RMIN = 20                                     # Mpc/h, the r_min of those runs (not stored in the files)
 
 
 def save(fig, name):
@@ -97,7 +111,7 @@ def plot_kernels(args):
         ax.grid(True, alpha=0.3)
     fig.suptitle("Kernels over the total TT variance: " + "; ".join(where), fontsize=11)
     tag = "_dimensionless" if args.dimensionless else ""
-    save(fig, f"kernels_over_noise_{'_'.join(args.sources)}_lmax{args.lmax}{tag}.png")
+    save(fig, f"kernels_over_noise_{'_'.join(args.sources)}_lmax{args.lmax}{tag}.pdf")
 
 
 def plot_kernels_raw(args):
@@ -130,7 +144,7 @@ def plot_kernels_raw(args):
         ax.grid(True, which="major", alpha=0.3)
         ax.legend(fontsize=10, loc="lower left")
     tag = f"_over_noise_{args.over_noise}" if args.over_noise else ""
-    save(fig, f"kernels_B_dB{tag}_sw_transfer_lmax{args.lmax}.png")
+    save(fig, f"kernels_B_dB{tag}_sw_transfer_lmax{args.lmax}.pdf")
 
 
 def ordered_ladder(model, lmax):
@@ -348,7 +362,7 @@ def plot_zeta(args):
     # The l_i panel changes the figure, so it has to change the name too, or a
     # forced-on run overwrites the auto one.
     tag += "_ells" if (show_ells and args.ell_panel == "on" and show_scale) else ""
-    save(fig, f"zeta_ladder_{'_'.join(args.sources)}_lmax{args.lmax}{tag}.png")
+    save(fig, f"zeta_ladder_{'_'.join(args.sources)}_lmax{args.lmax}{tag}.pdf")
 
 
 def snr_curve(curve, lmax, reverse=False):
@@ -459,7 +473,7 @@ def plot_snr(args):
         ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
         ax.grid(True, alpha=0.3)
     ax.legend(loc="lower left" if args.reverse else "upper left", fontsize=11)
-    save(fig, f"snr_lmax{args.lmax}{'_reverse' if args.reverse else ''}{'_log' if args.log else ''}{args.tag}.png")
+    save(fig, f"snr_lmax{args.lmax}{'_reverse' if args.reverse else ''}{'_log' if args.log else ''}{args.tag}.pdf")
 
 
 def plot_spectra(args):
@@ -484,17 +498,103 @@ def plot_spectra(args):
     ax.grid(True, which="both", alpha=0.25)
     ax.legend(loc="upper right", ncol=2, fontsize=11)
     ax.set_title(r"TT spectrum and beam-deconvolved white noise")
-    save(fig, f"spectra_{'_'.join(args.experiments)}_lmax{args.lmax}{'_log' if args.log else ''}.png")
+    save(fig, f"spectra_{'_'.join(args.experiments)}_lmax{args.lmax}{'_log' if args.log else ''}.pdf")
+
+
+def nbodykit_style(path=None):
+    """nbodykit's notebook style: the given file, else the installed package's, else notebook.mplstyle here."""
+    if path:
+        return str(path)
+    try:
+        import nbodykit
+        return str(Path(nbodykit.__file__).parent / "style" / "notebook.mplstyle")
+    except ImportError:
+        return str(Path(__file__).with_name("notebook.mplstyle"))
+
+
+def galaxy_curve(spec, directory):
+    """Galaxy 4PCF SNR(r_max) from "file.npz[@label]"; a relative file is looked up in directory."""
+    name, _, label = spec.partition("@")
+    path = Path(name) if Path(name).is_absolute() else Path(directory) / name
+    if not path.exists():
+        raise SystemExit(f"{path} is missing")
+    with np.load(path, allow_pickle=True) as f:
+        cut = str(f["cut"]) if "cut" in f.files else "rmax"          # older snr.py outputs: r_max cut only
+        if float(f["g_minus"]) != config.COUPLING_G or cut != "rmax":
+            raise SystemExit(f"{path}: needs an r_max cut at g_- = {config.COUPLING_G:g}, "
+                             f"has {cut} at {float(f['g_minus']):g}")
+        return dict(r=np.asarray(f["edge"], float), snr=np.asarray(f["snr"], float), label=label or path.stem)
+
+
+def local_slope(r, snr):
+    """d ln SNR / d ln r between neighbouring points, at their geometric mean."""
+    o = np.argsort(r)
+    r, snr = r[o], snr[o]
+    return np.sqrt(r[1:] * r[:-1]), np.diff(np.log(snr)) / np.diff(np.log(r))
+
+
+def plot_cut_slopes(args):
+    """(a) SNR against the largest scale kept, CMB (r_eq = pi chi_*/l_min) and galaxy (r_max);
+    (b) its local slope. See the module docstring."""
+    chi = config.chi_star() * config.H0 / 100        # Mpc -> Mpc/h
+    to_r = lambda x: np.pi * chi / np.maximum(x, 1e-30)   # l_min <-> r_eq, its own inverse
+    cmb = [snr_curve(curve, args.lmax, reverse=True) for curve in args.curves]
+    galaxies = [galaxy_curve(spec, args.galaxy_dir) for spec in args.galaxy]
+    r_left = 90.0                                    # left edge of the r axis [Mpc/h]
+    with plt.style.context(nbodykit_style(args.mplstyle)):
+        fig, (ax, bx) = plt.subplots(1, 2, figsize=(16, 6.5), constrained_layout=True)
+        for curve, c in zip(args.curves, cmb):
+            r = to_r(c["L"].astype(float))
+            # only the points on the axis: a line to one beyond an edge would run off it, clipped
+            keep = (r >= r_left) & (r <= args.r_max * 1.001)
+            label = c["label"] if "@" in curve else (
+                rf"CMB {EXPERIMENT_NAME.get(c['experiment'], c['experiment'])}, "
+                rf"$\ell_{{\rm max}} = {args.lmax}$ ($f_{{\rm sky}}={c['f_sky']:g}$)")
+            style = dict(ls="-", marker=SNR_SOURCE_STYLE[c["source"]]["marker"], mfc="none", mew=2, ms=8,
+                         color=EXPERIMENT_COLOR.get(c["experiment"], "0.3"), label=label)
+            ax.plot(r[keep], c["snr"][keep], **style)
+            bx.plot(*local_slope(r[keep], c["snr"][keep]), **style)
+        for g, color in zip(galaxies, GALAXY_COLORS * len(galaxies)):
+            style = dict(ls="-", marker="o", ms=8, color=color)
+            ax.plot(g["r"], g["snr"], label=rf"{g['label']}, $r_{{\min}}={GALAXY_RMIN}$", **style)
+            bx.plot(*local_slope(g["r"], g["snr"]), label=g["label"], **style)
+
+        for x in (ax, bx):
+            x.set_xscale("log")
+            x.axvspan(1000, args.r_max, color="0.9", zorder=0)
+            x.set_xlim(r_left, args.r_max)
+            x.set_xlabel(r"large scale cut  [Mpc/$h$]")
+            x.grid(True, which="major")
+            x.secondary_xaxis("top", functions=(to_r, to_r)).set_xlabel(r"$\ell_{\rm min}$", fontsize=16)
+        ax.text(1100, 25, "beyond galaxy surveys", color="0.4", va="top", fontsize=13)
+        bx.text(1100, 0.78, "beyond galaxy surveys", color="0.4", va="top", fontsize=13,
+                transform=bx.get_xaxis_transform())  # y in axes fraction: below the legend whatever the y range
+        ax.set_yscale("log")
+        ax.set_ylim(1e-3, 1e2)
+        ax.set_ylabel("SNR")
+        ax.legend(loc="lower right", fontsize=14)
+        bx.set_ylabel(r"$d\ln{\rm SNR}/d\ln r_{\rm cut}$")
+        bx.set_ylim(0, 3.0)
+        bx.legend(loc="upper right", fontsize=14)
+        print(f"chi_* = {chi:.1f} Mpc/h")
+        save(fig, f"snr_cut_cmb_vs_galaxy{args.tag}.pdf")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("figure", choices=("kernels", "kernels-raw", "zeta", "snr", "spectra"))
+    parser.add_argument("figure", choices=("kernels", "kernels-raw", "zeta", "snr", "spectra", "cut-slopes"))
     parser.add_argument("--lmax", type=int, required=True)
     parser.add_argument("--sources", nargs="+", choices=("sw", "transfer"), default=["sw"])
-    parser.add_argument("--curves", nargs="+", default=["direct:sw", "fisher:sw"],
-                        help="method:source pairs, method in {direct, fisher}; method:source=a.npz+b.npz "
-                             "joins the points of several runs into one curve; a final @text sets the label")
+    parser.add_argument("--curves", nargs="+",
+                        help="snr, cut-slopes: method:source pairs, method in {direct, fisher}; "
+                             "method:source=a.npz+b.npz joins the points of several runs into one curve; a final "
+                             "@text sets the label (default: direct:sw fisher:sw; cut-slopes: fisher:transfer, "
+                             "read as a reverse curve)")
+    parser.add_argument("--galaxy", nargs="+", default=GALAXY,
+                        help="cut-slopes: galaxy SNR files, as file.npz[@label]; relative names are in --galaxy-dir")
+    parser.add_argument("--galaxy-dir", type=Path, default=GALAXY_DIR, help="cut-slopes: folder of the galaxy files")
+    parser.add_argument("--r-max", type=float, default=2.0e4, help="cut-slopes: right edge of the r axis [Mpc/h]")
+    parser.add_argument("--mplstyle", help="cut-slopes: matplotlib style file (default: nbodykit notebook style)")
     parser.add_argument("--experiments", nargs="+", choices=tuple(config.EXPERIMENTS), default=["planck", "so"],
                         help="spectra: experiments to show")
     parser.add_argument("--reverse", action="store_true",
@@ -522,7 +622,7 @@ def main():
     parser.add_argument("--mark-size", type=float, default=11, help="snr: marker size of --mark (curves use 6)")
     parser.add_argument("--mark-label", help="snr: legend text of --mark (default: not in the legend)")
     parser.add_argument("--title", help="snr: figure title (default: template, f_sky and noise; \"\" for none)")
-    parser.add_argument("--tag", default="", help="snr: suffix of the figure name, e.g. _main")
+    parser.add_argument("--tag", default="", help="snr, cut-slopes: suffix of the figure name, e.g. _main")
     parser.add_argument("--log", action="store_true", help="snr: log-log axes; spectra: log ell axis")
     parser.add_argument("--dimensionless", action="store_true", help="kernels: scale B by chi*^(p+3)")
     parser.add_argument("--x", type=float, help="kernels, kernels-raw: radius in Mpc for the transfer kernels")
@@ -540,7 +640,10 @@ def main():
     parser.add_argument("--ell-panel", choices=("auto", "on", "off"), default="auto",
                         help="zeta: show the l1..l4 panel. auto keeps it only for --order lex")
     args = parser.parse_args()
-    {"kernels": plot_kernels, "kernels-raw": plot_kernels_raw, "zeta": plot_zeta, "snr": plot_snr, "spectra": plot_spectra}[args.figure](args)
+    if args.curves is None:
+        args.curves = ["fisher:transfer"] if args.figure == "cut-slopes" else ["direct:sw", "fisher:sw"]
+    {"kernels": plot_kernels, "kernels-raw": plot_kernels_raw, "zeta": plot_zeta, "snr": plot_snr,
+     "spectra": plot_spectra, "cut-slopes": plot_cut_slopes}[args.figure](args)
 
 
 if __name__ == "__main__":

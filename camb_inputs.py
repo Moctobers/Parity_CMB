@@ -1,6 +1,7 @@
 """CAMB inputs: lensed C_l^TT and chi_*, and the temperature transfer Delta_l(k).
 
     python camb_inputs.py spectra --lmax 2000
+    python camb_inputs.py spectra --lmax 3000 --cl-out data/Cl_TT_lmax3000.npy --chi-out data/chi_star_lmax3000.npy
     python camb_inputs.py transfer --ells 2:4 --out data/transfer_check.npz    # all tasks, then merge
     python camb_inputs.py transfer --ells 2:2000 --n-l-chunks 8 --task 5      # one task (array index)
     python camb_inputs.py transfer --ells 2:2000 --n-l-chunks 8 --merge
@@ -47,15 +48,18 @@ def camb_params(lmax):
     return pars
 
 
-def spectra(lmax):
+def spectra(lmax, cl_out=config.CL_TT_FILE, chi_out=config.CHI_STAR_FILE, overwrite=False):
     """Save lensed dimensionless C_l^TT (l = LMIN..lmax) and chi_* = eta0 - tau_maxvis."""
     import camb
+    for path in (cl_out, chi_out):
+        if Path(path).exists() and not overwrite:
+            raise SystemExit(f"{path} exists; pass --overwrite, or name new files with --cl-out/--chi-out")
     results = camb.get_results(camb_params(lmax))
     eta0 = float(results.conformal_time(0))
     cls = results.get_lensed_scalar_cls(CMB_unit=None, raw_cl=True)
-    np.save(config.CL_TT_FILE, cls[config.LMIN:lmax + 1, 0])
-    np.save(config.CHI_STAR_FILE, np.array([eta0 - float(results.tau_maxvis)]))
-    print(f"saved {config.CL_TT_FILE} and {config.CHI_STAR_FILE}; eta0 = {eta0:.6f} Mpc")
+    np.save(cl_out, cls[config.LMIN:lmax + 1, 0])
+    np.save(chi_out, np.array([eta0 - float(results.tau_maxvis)]))
+    print(f"saved {cl_out} and {chi_out}; camb {camb.__version__}, eta0 = {eta0:.6f} Mpc")
 
 
 def k_grid(eta0):
@@ -157,10 +161,12 @@ def main():
     parser.add_argument("--task", type=int, help="run one task (an array index); default: all")
     parser.add_argument("--merge", action="store_true")
     parser.add_argument("--out", type=Path, default=config.TRANSFER_FILE, help="merged transfer table")
-    parser.add_argument("--overwrite", action="store_true", help="replace an existing --out")
+    parser.add_argument("--overwrite", action="store_true", help="replace an existing --out (or spectra files)")
+    parser.add_argument("--cl-out", type=Path, default=config.CL_TT_FILE, help="spectra: C_l^TT file")
+    parser.add_argument("--chi-out", type=Path, default=config.CHI_STAR_FILE, help="spectra: chi_* file")
     args = parser.parse_args()
     if args.what == "spectra":
-        return spectra(args.lmax)
+        return spectra(args.lmax, args.cl_out, args.chi_out, args.overwrite)
     task_dir = args.out.with_name(args.out.stem + "_tasks")
     if args.merge:
         return merge(args.ells, args.n_l_chunks, task_dir, args.out, args.overwrite)

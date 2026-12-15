@@ -18,7 +18,7 @@ Needs only numpy and scipy (camb for `camb_inputs.py`).
 | `fisher_factorisable.py` | Wigner-d recursion, Z, permanent contraction, one-pass F(L) |
 | `run.py` | command line: kernels, direct, fisher (with array-job chunks) |
 | `camb_inputs.py` | CAMB C_ℓ^TT, χ*, and Δ_ℓ(k) from T_source (with array-job tasks) |
-| `plot.py` | figures: kernels over the noise, the ζ ladder, SNR curves |
+| `plot.py` | figures (PDF): kernels over the noise, the ζ ladder, SNR curves, CMB vs galaxy SNR against the large-scale cut |
 | `tests/test_core.py` | checks (pytest); `tests/reference.npz` holds old-code outputs |
 | `utils/rescale_coupling.py` | puts saved F / SNR / ζ outputs at `config.COUPLING_G` (in place, with a backup) |
 | `tests/grid_convergence.py` | radial-grid convergence of ζ at high ℓ (slow; run by hand, not by pytest) |
@@ -53,7 +53,7 @@ python run.py direct --source transfer --lmax 20
 python run.py fisher --source transfer --lmax 20
 ```
 
-Figures (written to `output/`):
+Figures (PDF, written to `figures/`):
 
 ```sh
 python plot.py kernels --lmax 20 --sources sw transfer       # B² and (∂ₓB)² over C+N at χ*
@@ -61,6 +61,7 @@ python plot.py kernels-raw --lmax 2000                       # |B| and |∂ₓB|
 python plot.py kernels-raw --lmax 2000 --over-noise so       # the same, divided by √(C+N) of SO
 python plot.py zeta --lmax 20 --sources sw transfer [--index-range 0 300]
 python plot.py snr --lmax 20 --curves direct:sw direct:transfer fisher:sw fisher:transfer
+python plot.py cut-slopes --lmax 2000                        # CMB SNR(ℓ_min) vs galaxy SNR(r_max), and slopes
 ```
 
 On a cluster, the expensive steps split into independent tasks with
