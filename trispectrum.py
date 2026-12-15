@@ -79,7 +79,8 @@ def zeta(model, ells, stars, prepared=None):
     angular = np.array([(-1.0) ** (stars + s3) * three_j(l1, l2, -s1, -s2)[stars]
                         * three_j(l3, l4, -s3, 0)[stars] for s1, s2, s3 in SPIN_TUPLES])
     phase = (-1) ** ((l1 + l2 + l3 + l4 + 1) // 2) / 2      # (i/2) i^(sum l), real for odd sum
-    norm = np.sqrt((2 * stars + 1) * (2 * l1 + 1) * (2 * l2 + 1) * (2 * l3 + 1) * (2 * l4 + 1))
+    # float, not int: the int64 product overflows for l ~ 3000, L ~ 6000
+    norm = np.sqrt((2.0 * stars + 1) * (2 * l1 + 1) * (2 * l2 + 1) * (2 * l3 + 1) * (2 * l4 + 1))
     return phase * config.zeta_amplitude() * norm / (4 * np.pi) * (weights @ angular)
 
 
