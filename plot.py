@@ -50,8 +50,8 @@ SIGN_COLOR = {("sw", +1): "#18789e", ("sw", -1): "#8a6bb0",
               ("transfer", +1): "#d94848", ("transfer", -1): "#8b5e3c"}
 SIGN_NAME = {+1: r"$>0$", -1: r"$<0$"}
 MORANDI = ("#2c3e66", "#8a78a8", "#9c7a5b", "#d0a5a8")   # navy, muted purple, warm taupe brown, dusty rose: l1..l4
-EXPERIMENT_NAME = {"so": "SO", "planck": "Planck"}
-EXPERIMENT_COLOR = {"planck": COLORS[0], "so": COLORS[1]}       # spectra and snr figures
+EXPERIMENT_NAME = {"so": "SO", "planck": "Planck", "so_ilc": "SO ILC", "so_ilc_baseline": "SO ILC baseline"}
+EXPERIMENT_COLOR = {"planck": COLORS[0], "so": COLORS[1], "so_ilc": COLORS[2], "so_ilc_baseline": "#8a6bb0"}
 SNR_SOURCE_STYLE = {"transfer": dict(ls="--", marker="s", ms=6), "sw": dict(ls=":", marker="o", ms=6)}
 # cut-slopes: galaxy 4PCF SNR files of the Parity_Template lss code, as "file.npz@label"
 GALAXY_DIR = Path.home() / "Projects/Parity_Template/squeezed/lss/codes_dev/output"
@@ -497,7 +497,7 @@ def plot_spectra(args):
     ax.tick_params(labelsize=11)
     ax.grid(True, which="both", alpha=0.25)
     ax.legend(loc="upper right", ncol=2, fontsize=11)
-    ax.set_title(r"TT spectrum and beam-deconvolved white noise")
+    ax.set_title(r"TT spectrum and beam-deconvolved noise")
     save(fig, f"spectra_{'_'.join(args.experiments)}_lmax{args.lmax}{'_log' if args.log else ''}.pdf")
 
 

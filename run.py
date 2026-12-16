@@ -107,9 +107,11 @@ def load_model(source, lmax, path=None):
 
 
 def noise_meta(args):
-    """The experiment and its (uK arcmin, FWHM arcmin) channels, stored with every result."""
-    return dict(experiment=args.experiment,
-                noise_channels=np.array(config.EXPERIMENTS[args.experiment]["channels"]))
+    """The experiment and its (uK arcmin, FWHM arcmin) channels or ILC noise file, stored with every result."""
+    spec = config.EXPERIMENTS[args.experiment]
+    if "ilc_file" in spec:
+        return dict(experiment=args.experiment, noise_file=spec["ilc_file"], noise_below=spec["below"])
+    return dict(experiment=args.experiment, noise_channels=np.array(spec["channels"]))
 
 
 def save(path, F, f_sky, **extra):
