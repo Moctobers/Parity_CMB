@@ -79,8 +79,25 @@ def contract(z, left, right, wa, wb):
 
 
 def gauss_legendre(lmax):
-    """The 2 lmax + 1 nodes that integrate the four-Z product exactly for every L <= lmax."""
-    return np.polynomial.legendre.leggauss(2 * lmax + 1)
+    """The 2 lmax + 1 nodes that integrate the four-Z product exactly for every L <= lmax.
+
+    numpy's weights near mu = +-1 are off by up to ~5e-7 for lmax >~ 2000, and the integrand
+    cancels between neighbouring nodes there by up to ~1e5 (low-l legs against high-l legs), so
+    the nodes with |mu| > 0.99 come from data/gauss_legendre/ends_n<n>.npz, made in 40 digits by
+    utils/gauss_legendre_ends.py. Required for lmax >= ENDS_REQUIRED_LMAX.
+    """
+    n = 2 * lmax + 1
+    mu, w = np.polynomial.legendre.leggauss(n)
+    path = config.DATA / "gauss_legendre" / f"ends_n{n}.npz"
+    if path.exists():
+        with np.load(path) as f:
+            mu[f["index"]], w[f["index"]] = f["nodes"], f["weights"]
+    elif lmax >= ENDS_REQUIRED_LMAX:
+        raise SystemExit(f"{path} is missing; make it with: python utils/gauss_legendre_ends.py --lmax {lmax}")
+    return mu, w
+
+
+ENDS_REQUIRED_LMAX = 1000
 
 
 def fisher_factorisable(model, cl_total, cutoffs, nodes=None, x_block=16, parity_weight=False, lmins=None):

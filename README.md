@@ -21,6 +21,7 @@ Needs only numpy and scipy (camb for `camb_inputs.py`).
 | `plot.py` | figures (PDF): kernels over the noise, the ζ ladder, SNR curves, CMB vs galaxy SNR against the large-scale cut |
 | `tests/test_core.py` | checks (pytest); `tests/reference.npz` holds old-code outputs |
 | `utils/rescale_coupling.py` | puts saved F / SNR / ζ outputs at `config.COUPLING_G` (in place, with a backup) |
+| `utils/gauss_legendre_ends.py` | Gauss–Legendre nodes and weights with \|μ\| > 0.99 in 40 digits, `data/gauss_legendre/` (required for Fisher lmax ≥ 1000: numpy's end weights are off by ~5e-7) |
 | `tests/grid_convergence.py` | radial-grid convergence of ζ at high ℓ (slow; run by hand, not by pytest) |
 
 ## Conventions
@@ -36,9 +37,12 @@ Needs only numpy and scipy (camb for `camb_inputs.py`).
 - ζ is stored for odd Σℓ only (it vanishes for even Σℓ), all orderings of ℓ₁..ℓ₄,
   and the full triangle range of the internal ℓ*.
 - F is full sky. `run.py` stores SNR = √(f_sky F); f_sky defaults to the experiment's.
-- Noise: `config.EXPERIMENT` ("so" or "planck", or `run.py --experiment`) picks the white-noise channels
-  in `config.EXPERIMENTS`, combined by inverse variance. Results are named by it, e.g.
+- Noise: `config.EXPERIMENT` (or `run.py --experiment`) picks an entry of `config.EXPERIMENTS`: "so" and
+  "planck" are white-noise channels combined by inverse variance; "so_ilc" and "so_ilc_baseline" are the SO LAT
+  component-separated noise (so_noise_models v3.1.0, standard ILC, goal or baseline, files in `data/so_noise/`)
+  for ell >= 40, with Planck noise below. Results are named by it, e.g.
   `output/fisher_transfer_so_lmax2000.npz`. Kernels do not depend on the noise.
+- C_ell: `data/Cl_TT.npy` for lmax <= 2000, `data/Cl_TT_lmax3000.npy` above (they agree to 3e-4 below 2000).
 - The factorisable Fisher uses only the unprojected Z, since F_odd = F_unprojected.
 - n_s = 1 throughout (`config.N_S`): template powers p = (−5, −4, −3), no k_pivot factor in A, and
   the CAMB C_ℓ. Δ_ℓ(k) does not depend on n_s or A_s, so transfer tables are not checked for them.
